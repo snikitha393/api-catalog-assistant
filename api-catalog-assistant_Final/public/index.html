@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>API Catalog Assistant</title>
+<style>
+  /* ---- Design tokens ----
+     Subject: internal developer infrastructure / a spec-quality control room.
+     Direction: precise, instrument-panel feel. Ink-on-slate, one signal-green
+     accent, monospace for all data/identifiers, humanist sans for prose. */
+  :root {
+    --bg: #0f1419;
+    --bg-soft: #161c23;
+    --panel: #1b232c;
+    --panel-2: #212b35;
+    --line: #2c3742;
+    --line-soft: #232d37;
+    --ink: #e6edf3;
+    --ink-dim: #9fb0bf;
+    --ink-faint: #6b7c8a;
+    --accent: #3fb98c;      /* signal green */
+    --accent-dim: #1f6f57;
+    --accent-glow: rgba(63,185,140,0.12);
+    --high: #ff6b6b;
+    --med: #f0a050;
+    --low: #6aa9d6;
+    --mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+    --sans: "Inter", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+    --r: 8px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: var(--sans); font-size: 14.5px; line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+  /* ---- Layout shell ---- */
+  .shell { display: grid; grid-template-columns: 232px 1fr; height: 100vh; }
+  .rail {
+    background: var(--bg-soft); border-right: 1px solid var(--line);
+    display: flex; flex-direction: column; padding: 20px 14px; gap: 4px;
+  }
+  .brand { padding: 4px 10px 18px; }
+  .brand .logo { display:flex; align-items:center; gap:9px; font-weight: 700; letter-spacing: -0.01em; font-size: 15px; }
+  .brand .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+  .brand .tag { color: var(--ink-faint); font-size: 11.5px; margin-top: 6px; font-family: var(--mono); }
+  .navitem {
+    display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 6px;
+    color: var(--ink-dim); cursor: pointer; font-size: 13.5px; font-weight: 500; user-select: none;
+  }
+  .navitem:hover { background: var(--panel); color: var(--ink); }
+  .navitem.active { background: var(--accent-glow); color: var(--ink); box-shadow: inset 2px 0 0 var(--accent); }
+  .navitem .ic { width: 16px; text-align: center; opacity: 0.9; font-family: var(--mono); }
+  .rail .spacer { flex: 1; }
+  .health {
+    border: 1px solid var(--line); border-radius: 6px; padding: 10px 11px; font-family: var(--mono);
+    font-size: 11px; color: var(--ink-faint); background: var(--panel); line-height: 1.7;
+  }
+  .health b { color: var(--accent); font-weight: 600; }
+  .health .mode-llm { color: var(--accent); }
+  .health .mode-fb { color: var(--med); }
+
+  .main { overflow-y: auto; }
+  .topbar { padding: 22px 32px 8px; border-bottom: 1px solid var(--line-soft); position: sticky; top: 0; background: var(--bg); z-index: 5; }
+  .topbar h2 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; }
+  .topbar p { margin: 5px 0 14px; color: var(--ink-dim); font-size: 13px; max-width: 70ch; }
+  .view { padding: 22px 32px 64px; max-width: 980px; }
+
+  /* ---- Inputs ---- */
+  .ask-bar { display: flex; gap: 8px; }
+  input[type=text], textarea, select {
+    width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r);
+    background: var(--panel); color: var(--ink); font-family: var(--sans); font-size: 14.5px; outline: none;
+  }
+  input[type=text]:focus, select:focus { border-color: var(--accent-dim); box-shadow: 0 0 0 3px var(--accent-glow); }
+  select { font-family: var(--mono); font-size: 13px; cursor: pointer; }
+  button {
+    background: var(--accent); color: #06140e; border: none; border-radius: var(--r);
+    padding: 12px 20px; font-size: 14px; cursor: pointer; font-weight: 650; white-space: nowrap;
+  }
+  button:hover { filter: brightness(1.08); }
+  button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent-dim); }
+  button:disabled { opacity: 0.45; cursor: default; filter: none; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 13px; }
+  .chip {
+    font-size: 12.5px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px;
+    background: var(--panel); cursor: pointer; color: var(--ink-dim); font-family: var(--mono);
+  }
+  .chip:hover { border-color: var(--accent-dim); color: var(--accent); }
+
+  /* ---- Chat thread ---- */
+  .thread { margin-top: 22px; display: flex; flex-direction: column; gap: 16px; }
+  .msg { display: flex; gap: 12px; }
+  .msg .avatar {
+    flex: none; width: 28px; height: 28px; border-radius: 6px; font-family: var(--mono); font-size: 11px;
+    display: flex; align-items: center; justify-content: center; font-weight: 700; margin-top: 2px;
+  }
+  .msg.user .avatar { background: var(--panel-2); color: var(--ink-dim); }
+  .msg.bot .avatar { background: var(--accent-glow); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-dim); }
+  .bubble { flex: 1; min-width: 0; }
+  .msg.user .bubble { color: var(--ink); font-weight: 500; }
+  .md { font-size: 14.5px; }
+  .md p { margin: 0 0 10px; }
+  .md p:last-child { margin-bottom: 0; }
+  .md strong { color: #fff; font-weight: 650; }
+  .md code { font-family: var(--mono); font-size: 12.5px; background: var(--bg-soft); padding: 1px 6px; border-radius: 4px; color: var(--accent); border: 1px solid var(--line-soft); }
+  .md ul { margin: 8px 0; padding-left: 20px; }
+  .md li { margin: 3px 0; }
+  .md table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 13px; }
+  .md th, .md td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line-soft); }
+  .md th { color: var(--ink-faint); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
+  .md td code { background: none; border: none; padding: 0; }
+  .md h3, .md h4, .md h5 { margin: 14px 0 6px; font-size: 13px; font-weight: 650; color: var(--ink); letter-spacing: 0.01em; }
+  .md hr { border: none; border-top: 1px solid var(--line-soft); margin: 12px 0; }
+  .md pre.code { background: #0a0e12; border: 1px solid var(--line-soft); border-radius: 6px; padding: 12px; overflow: auto; font-family: var(--mono); font-size: 12px; color: #b8d4c8; margin: 8px 0; line-height: 1.5; }
+
+  .meta { margin-top: 9px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .tag-tool {
+    font-family: var(--mono); font-size: 11px; color: var(--accent); background: var(--accent-glow);
+    border: 1px solid var(--accent-dim); border-radius: 5px; padding: 2px 8px;
+  }
+  .meta .grounded { font-size: 11.5px; color: var(--ink-faint); font-family: var(--mono); }
+  details.evidence { margin-top: 8px; }
+  details.evidence summary { cursor: pointer; font-size: 11.5px; color: var(--ink-faint); font-family: var(--mono); list-style: none; }
+  details.evidence summary::before { content: "▸ "; }
+  details.evidence[open] summary::before { content: "▾ "; }
+  pre.json { background: #0a0e12; color: #b8d4c8; padding: 13px; border-radius: 6px; overflow: auto; font-size: 11.5px; font-family: var(--mono); border: 1px solid var(--line-soft); margin-top: 8px; max-height: 360px; }
+  .typing { color: var(--accent); font-size: 13px; font-family: var(--mono); }
+  .typing::after { content: "▋"; animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* ---- Assess view ---- */
+  .scorecard {
+    display: flex; align-items: center; gap: 22px; padding: 20px; border: 1px solid var(--line);
+    border-radius: var(--r); background: linear-gradient(180deg, var(--panel), var(--bg-soft)); margin-bottom: 18px;
+  }
+  .gauge { position: relative; width: 96px; height: 96px; flex: none; }
+  .gauge svg { transform: rotate(-90deg); }
+  .gauge .num { position: absolute; inset: 0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  .gauge .num b { font-family: var(--mono); font-size: 24px; font-weight: 700; }
+  .gauge .num span { font-size: 10px; color: var(--ink-faint); font-family: var(--mono); }
+  .scorecard .grade { font-family: var(--mono); font-weight: 800; font-size: 30px; width: 52px; height: 52px; border-radius: 10px; display:flex; align-items:center; justify-content:center; }
+  .g-A,.g-B { background: var(--accent-glow); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-dim); }
+  .g-C { background: rgba(240,160,80,0.14); color: var(--med); box-shadow: inset 0 0 0 1px rgba(240,160,80,0.4); }
+  .g-D,.g-F { background: rgba(255,107,107,0.13); color: var(--high); box-shadow: inset 0 0 0 1px rgba(255,107,107,0.4); }
+  .scorecard .detail { flex: 1; }
+  .scorecard .detail h3 { margin: 0 0 4px; font-family: var(--mono); font-size: 15px; }
+  .sevbar { display: flex; gap: 16px; margin-top: 10px; font-size: 12px; }
+  .sevbar .s b { font-family: var(--mono); }
+  .sevbar .s.high b { color: var(--high); } .sevbar .s.med b { color: var(--med); } .sevbar .s.low b { color: var(--low); }
+
+  .finding { border: 1px solid var(--line); border-radius: var(--r); margin-bottom: 10px; overflow: hidden; }
+  .finding .head { display: flex; align-items: center; gap: 12px; padding: 12px 15px; background: var(--panel); }
+  .finding .head .rid { font-family: var(--mono); font-weight: 650; font-size: 13px; }
+  .finding .head .rt { color: var(--ink-dim); font-size: 13px; flex: 1; }
+  .sev { font-family: var(--mono); font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 4px; text-transform: uppercase; }
+  .sev-high { background: rgba(255,107,107,0.14); color: var(--high); }
+  .sev-medium { background: rgba(240,160,80,0.14); color: var(--med); }
+  .sev-low { background: rgba(106,169,214,0.14); color: var(--low); }
+  .status { font-family: var(--mono); font-size: 12px; font-weight: 700; }
+  .status.pass { color: var(--accent); } .status.fail { color: var(--high); }
+  .finding .body { padding: 12px 15px; border-top: 1px solid var(--line-soft); background: var(--bg-soft); }
+  .finding .body .det { font-size: 13.5px; color: var(--ink); }
+  .finding .body ul.fix { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--ink-dim); }
+  .finding .body .loc { margin-top: 9px; font-family: var(--mono); font-size: 11px; color: var(--ink-faint); display:flex; flex-wrap:wrap; gap:6px; }
+  .finding .body .loc span { background: var(--panel); border: 1px solid var(--line-soft); padding: 2px 7px; border-radius: 4px; }
+  .finding.passed { opacity: 0.62; }
+  .finding.passed .body { display: none; }
+
+  /* ---- Rank table ---- */
+  table.rank { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  table.rank th, table.rank td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--line-soft); }
+  table.rank th { color: var(--ink-faint); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+  table.rank td.api { font-family: var(--mono); font-weight: 600; }
+  table.rank tr { cursor: pointer; }
+  table.rank tbody tr:hover { background: var(--panel); }
+  .bar { height: 7px; border-radius: 4px; background: var(--line); position: relative; overflow: hidden; min-width: 120px; }
+  .bar > i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; }
+  .pill-grade { font-family: var(--mono); font-weight: 700; padding: 2px 9px; border-radius: 5px; font-size: 12px; }
+  .loading { color: var(--accent); font-family: var(--mono); font-size: 13px; padding: 8px 0; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- LEFT RAIL -->
+  <aside class="rail">
+    <div class="brand">
+      <div class="logo"><span class="dot"></span> API Catalog</div>
+      <div class="tag" id="rail-tag">loading…</div>
+    </div>
+    <div class="navitem active" data-view="ask"><span class="ic">›_</span> Ask</div>
+    <div class="navitem" data-view="assess"><span class="ic">⌗</span> Assess spec</div>
+    <div class="navitem" data-view="rank"><span class="ic">≣</span> Rank specs</div>
+    <div class="spacer"></div>
+    <div class="health" id="health">checking…</div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+    <!-- ASK -->
+    <section id="v-ask">
+      <div class="topbar">
+        <h2>Ask the catalog</h2>
+        <p>Natural-language questions over 60 APIs. Every answer is computed by deterministic tools — expand <b>evidence</b> on any reply to see exactly which tools ran and the data they returned.</p>
+      </div>
+      <div class="view">
+        <div class="ask-bar">
+          <input type="text" id="q" placeholder="e.g. What breaks if I take down the ledger-api?" autocomplete="off" />
+          <button id="ask">Ask</button>
+        </div>
+        <div class="chips" id="examples"></div>
+        <div class="thread" id="thread"></div>
+      </div>
+    </section>
+
+    <!-- ASSESS -->
+    <section id="v-assess" class="hidden">
+      <div class="topbar">
+        <h2>Assess a spec</h2>
+        <p>Each spec is scored against the 12-rule rubric (weighted: high 5 · medium 3 · low 1). Failures include concrete fixes and the exact locations in the spec.</p>
+      </div>
+      <div class="view">
+        <div class="ask-bar">
+          <select id="spec-select"></select>
+          <button id="assess">Assess</button>
+        </div>
+        <div id="assess-out" style="margin-top:18px"></div>
+      </div>
+    </section>
+
+    <!-- RANK -->
+    <section id="v-rank" class="hidden">
+      <div class="topbar">
+        <h2>Rank specs</h2>
+        <p>All specs scored and ordered. Click any row to open its full assessment.</p>
+      </div>
+      <div class="view">
+        <button id="rank-btn" class="ghost">Run ranking</button>
+        <div id="rank-out" style="margin-top:18px"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
+async function jget(u){ const r = await fetch(u); return r.json(); }
+async function jpost(u, b){ const r = await fetch(u,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(b)}); return r.json(); }
+
+/* ---- minimal, safe markdown (bold, code, lists, tables, paragraphs) ---- */
+function esc(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function mdInline(s){
+  return esc(s)
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>");
+}
+function renderMarkdown(src){
+  const lines = src.split("\n");
+  let out = "", i = 0;
+  while (i < lines.length){
+    let line = lines[i];
+    // horizontal rule
+    if (/^\s*---+\s*$/.test(line)){ out += "<hr/>"; i++; continue; }
+    // heading (#, ##, ###)
+    const hm = /^\s*(#{1,4})\s+(.*)$/.exec(line);
+    if (hm){ const lvl = Math.min(hm[1].length + 2, 6); out += `<h${lvl}>${mdInline(hm[2])}</h${lvl}>`; i++; continue; }
+    // fenced code block
+    if (/^\s*```/.test(line)){
+      i++; let code = "";
+      while (i < lines.length && !/^\s*```/.test(lines[i])){ code += lines[i] + "\n"; i++; }
+      i++; out += `<pre class="code">${esc(code.replace(/\n$/,""))}</pre>`; continue;
+    }
+    if (/^\s*\|.*\|\s*$/.test(line) && i+1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i+1])){
+      const header = line.trim().replace(/^\||\|$/g,"").split("|").map(c=>c.trim());
+      i += 2; const rows = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])){
+        rows.push(lines[i].trim().replace(/^\||\|$/g,"").split("|").map(c=>c.trim())); i++;
+      }
+      out += "<table><thead><tr>" + header.map(h=>`<th>${mdInline(h)}</th>`).join("") + "</tr></thead><tbody>"
+           + rows.map(r=>"<tr>"+r.map(c=>`<td>${mdInline(c)}</td>`).join("")+"</tr>").join("") + "</tbody></table>";
+      continue;
+    }
+    if (/^\s*[-*•]\s+/.test(line)){
+      out += "<ul>";
+      while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])){
+        out += `<li>${mdInline(lines[i].replace(/^\s*[-*•]\s+/, ""))}</li>`; i++;
+      }
+      out += "</ul>"; continue;
+    }
+    if (line.trim() === ""){ i++; continue; }
+    let para = line; i++;
+    while (i < lines.length && lines[i].trim() !== "" && !/^\s*[-*•]\s+/.test(lines[i]) && !/^\s*\|/.test(lines[i]) && !/^\s*#{1,4}\s+/.test(lines[i]) && !/^\s*---+\s*$/.test(lines[i]) && !/^\s*```/.test(lines[i])){
+      para += " " + lines[i]; i++;
+    }
+    out += `<p>${mdInline(para)}</p>`;
+  }
+  return out;
+}
+
+/* ---- navigation ---- */
+document.querySelectorAll(".navitem").forEach(n => n.onclick = () => {
+  document.querySelectorAll(".navitem").forEach(x=>x.classList.remove("active"));
+  n.classList.add("active");
+  for (const v of ["ask","assess","rank"]) $("#v-"+v).classList.toggle("hidden", v !== n.dataset.view);
+});
+
+/* ---- health ---- */
+jget("/health").then(h => {
+  $("#rail-tag").textContent = `${h.apis} apis · ${h.specs} specs`;
+  const modeCls = h.llm.startsWith("enabled") ? "mode-llm" : "mode-fb";
+  $("#health").innerHTML = `<div>apis <b>${h.apis}</b> · specs <b>${h.specs}</b></div><div>rubric <b>12 rules</b></div><div>router <span class="${modeCls}">${h.llm}</span></div>`;
+});
+
+/* ---- ASK ---- */
+const EXAMPLES = [
+  "Which payment APIs are production-ready?",
+  "What breaks if I take down the ledger-api?",
+  "Which APIs are external but not behind a gateway?",
+  "Which deprecated APIs are still depended on by active APIs?",
+  "I want to SMS a customer when their order ships — which APIs?",
+  "Is the billing API any good?",
+];
+const exWrap = $("#examples");
+EXAMPLES.forEach(e => { const c = el("span","chip"); c.textContent = e; c.onclick = () => { $("#q").value = e; ask(); }; exWrap.appendChild(c); });
+
+const history = []; // {role, content}
+const thread = $("#thread");
+
+function addUser(text){
+  const m = el("div","msg user");
+  m.appendChild(el("div","avatar","you"));
+  const b = el("div","bubble"); b.textContent = text; m.appendChild(b);
+  thread.appendChild(m); m.scrollIntoView({behavior:"smooth", block:"end"});
+}
+function addBotPlaceholder(){
+  const m = el("div","msg bot");
+  m.appendChild(el("div","avatar","AI"));
+  const b = el("div","bubble"); b.innerHTML = `<span class="typing">working</span>`; m.appendChild(b);
+  thread.appendChild(m); m.scrollIntoView({behavior:"smooth", block:"end"});
+  return b;
+}
+function renderBot(bubble, r){
+  const tools = (r.toolTrace||[]).map(t=>`<span class="tag-tool">${t.tool}</span>`).join("");
+  const grounded = (r.toolTrace && r.toolTrace.length)
+    ? `<span class="grounded">grounded by ${r.toolTrace.length} tool call${r.toolTrace.length>1?"s":""} · ${r.mode}${r.ms?` · ${r.ms}ms`:""}</span>`
+    : `<span class="grounded">${r.mode}${r.ms?` · ${r.ms}ms`:""}</span>`;
+  let html = `<div class="md">${renderMarkdown(r.answer||"(no answer)")}</div>`;
+  html += `<div class="meta">${tools}${grounded}</div>`;
+  if (r.evidence && r.evidence.length){
+    html += `<details class="evidence"><summary>evidence — tool inputs &amp; returned data</summary><pre class="json">${esc(JSON.stringify(r.evidence,null,2))}</pre></details>`;
+  }
+  bubble.innerHTML = html;
+}
+
+async function ask(){
+  const q = $("#q").value.trim(); if (!q) return;
+  $("#q").value = ""; $("#ask").disabled = true;
+  addUser(q);
+  const bubble = addBotPlaceholder();
+  try {
+    const r = await jpost("/api/chat", { message: q, history: history.slice(-8) });
+    renderBot(bubble, r);
+    history.push({role:"user", content:q});
+    history.push({role:"assistant", content:r.answer||""});
+  } catch(e){ bubble.innerHTML = `<div class="md"><p>Error: ${esc(e.message)}</p></div>`; }
+  $("#ask").disabled = false; $("#q").focus();
+}
+$("#ask").onclick = ask;
+$("#q").addEventListener("keydown", e => { if (e.key === "Enter") ask(); });
+
+/* ---- ASSESS ---- */
+jget("/api/specs").then(specs => {
+  const sel = $("#spec-select");
+  specs.sort().forEach(s => { const o = el("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
+});
+
+function gauge(score){
+  const r = 42, c = 2*Math.PI*r, off = c*(1 - score/100);
+  const col = score>=80 ? "var(--accent)" : score>=70 ? "var(--med)" : "var(--high)";
+  return `<div class="gauge"><svg width="96" height="96">
+    <circle cx="48" cy="48" r="${r}" fill="none" stroke="var(--line)" stroke-width="8"/>
+    <circle cx="48" cy="48" r="${r}" fill="none" stroke="${col}" stroke-width="8" stroke-linecap="round"
+      stroke-dasharray="${c}" stroke-dashoffset="${off}"/>
+  </svg><div class="num"><b>${score}</b><span>/ 100</span></div></div>`;
+}
+
+async function assess(api){
+  api = api || $("#spec-select").value;
+  $("#spec-select").value = api;
+  $("#assess").disabled = true;
+  $("#assess-out").innerHTML = `<div class="loading">assessing ${api}…</div>`;
+  const a = await jget("/api/assess/"+encodeURIComponent(api));
+  $("#assess").disabled = false;
+  if (a.parseError && (!a.findings || !a.findings.length)){ $("#assess-out").innerHTML = `<p class="status fail">${esc(a.parseError)}</p>`; return; }
+  const s = a.summary;
+  let html = `<div class="scorecard">
+      ${gauge(a.score)}
+      <div class="grade g-${a.grade}">${a.grade}</div>
+      <div class="detail">
+        <h3>${a.api}</h3>
+        <div style="color:var(--ink-dim);font-size:13px">${s.passedRules}/${s.totalRules} rules pass</div>
+        <div class="sevbar">
+          <span class="s high">high <b>${s.high.failed}/${s.high.total}</b> fail</span>
+          <span class="s med">medium <b>${s.medium.failed}/${s.medium.total}</b> fail</span>
+          <span class="s low">low <b>${s.low.failed}/${s.low.total}</b> fail</span>
+        </div>
+      </div>
+    </div>`;
+  const ordered = [...a.findings].sort((x,y)=> (x.passed?1:0)-(y.passed?1:0) || ({high:0,medium:1,low:2}[x.severity]-{high:0,medium:1,low:2}[y.severity]));
+  for (const f of ordered){
+    html += `<div class="finding ${f.passed?'passed':''}">
+      <div class="head">
+        <span class="rid">${f.ruleId}</span>
+        <span class="rt">${esc(f.ruleTitle)}</span>
+        <span class="sev sev-${f.severity}">${f.severity}</span>
+        <span class="status ${f.passed?'pass':'fail'}">${f.passed?'PASS':'FAIL'}</span>
+      </div>`;
+    if (!f.passed){
+      html += `<div class="body"><div class="det">${esc(f.detail)}</div>`;
+      if (f.fixes && f.fixes.length) html += `<ul class="fix">${f.fixes.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`;
+      if (f.locations && f.locations.length) html += `<div class="loc">${f.locations.slice(0,10).map(l=>`<span>${esc(l)}</span>`).join("")}${f.locations.length>10?`<span>+${f.locations.length-10} more</span>`:""}</div>`;
+      html += `</div>`;
+    }
+    html += `</div>`;
+  }
+  $("#assess-out").innerHTML = html;
+}
+$("#assess").onclick = () => assess();
+
+/* ---- RANK ---- */
+async function rank(){
+  $("#rank-btn").disabled = true;
+  $("#rank-out").innerHTML = `<div class="loading">scoring all specs…</div>`;
+  const rows = await jget("/api/rank");
+  const max = 100;
+  let html = `<table class="rank"><thead><tr><th>#</th><th>API</th><th>Score</th><th></th><th>Grade</th><th>High</th><th>Med</th><th>Low</th></tr></thead><tbody>`;
+  rows.forEach((r,i) => {
+    const col = r.score>=80?"var(--accent)":r.score>=70?"var(--med)":"var(--high)";
+    html += `<tr data-api="${r.api}">
+      <td style="color:var(--ink-faint);font-family:var(--mono)">${i+1}</td>
+      <td class="api">${r.api}</td>
+      <td style="font-family:var(--mono)">${r.score}</td>
+      <td><div class="bar"><i style="width:${r.score/max*100}%;background:${col}"></i></div></td>
+      <td><span class="pill-grade g-${r.grade}">${r.grade}</span></td>
+      <td style="font-family:var(--mono);color:${r.high.failed?'var(--high)':'var(--ink-faint)'}">${r.high.failed}/${r.high.total}</td>
+      <td style="font-family:var(--mono);color:var(--ink-faint)">${r.medium.failed}/${r.medium.total}</td>
+      <td style="font-family:var(--mono);color:var(--ink-faint)">${r.low.failed}/${r.low.total}</td>
+    </tr>`;
+  });
+  html += `</tbody></table>`;
+  $("#rank-out").innerHTML = html;
+  $("#rank-btn").disabled = false;
+  document.querySelectorAll("table.rank tr[data-api]").forEach(tr => tr.onclick = () => {
+    document.querySelector('.navitem[data-view="assess"]').click();
+    assess(tr.dataset.api);
+  });
+}
+$("#rank-btn").onclick = rank;
+</script>
+</body>
+</html>

@@ -1,0 +1,277 @@
+{
+  "mode": "llm",
+  "generatedAt": "2026-06-26T20:27:14.402Z",
+  "results": [
+    {
+      "id": "S01",
+      "type": "qa",
+      "prompt": "Which payment APIs are production-ready?",
+      "answer": "Here are the **5 production-ready payment APIs** found in the catalog:\n\n| API | Protocol | Gateway | Owner | Endpoints | Tags |\n|---|---|---|---|---|---|\n| **payments-api** | REST | kong-prod | team-payments | 14 | payments, core, pci, external |\n| **payouts-api** | REST | kong-prod | team-payments | 9 | payments, disbursement, external |\n| **ledger-api** | gRPC | internal-mesh | team-ledger | 11 | payments, accounting, core, internal |\n| **fx-rates-api** | REST | apigee-edge | team-treasury | 4 | payments, fx, reference-data |\n| **gift-cards-api** | REST | kong-prod | team-loyalty | 7 | loyalty, gift-cards, payments |\n\n**A few highlights:**\n- **payments-api** is the most central — it has 14 endpoints, is PCI-tagged, and is depended on by 7 other APIs (including payouts, refunds, orders, checkout, etc.)\n- **ledger-api** is a foundational internal service (gRPC, no external gateway) relied upon by 7 APIs.\n- **fx-rates-api** is lightweight (4 endpoints) and sits behind Apigee Edge.\n- **gift-cards-api** lives in the Loyalty domain but carries a `payments` tag.\n- Only **payments-api** has an OpenAPI spec available for quality assessment.\n\nWould you like a deeper dive into any of these — e.g., a spec assessment for **payments-api** or a dependency/blast-radius analysis?",
+      "mode": "llm",
+      "ms": 9576,
+      "toolTrace": [
+        {
+          "tool": "search_apis",
+          "input": {
+            "text": "payment",
+            "status": "production"
+          }
+        }
+      ],
+      "expectation": "Production-status Payments APIs: payments-api, payouts-api, ledger-api, fx-rates-api (refunds-api is beta). Should separate beta."
+    },
+    {
+      "id": "S02",
+      "type": "qa",
+      "prompt": "What depends on the ledger-api? I want to know what breaks if I take it down.",
+      "answer": "Here's the full blast radius if **ledger-api** goes down:\n\n---\n\n### 🔴 Direct Dependents (7 APIs — break immediately)\nThese APIs have a direct dependency on **ledger-api**:\n\n| API |\n|---|\n| **payments-api** |\n| **payouts-api** |\n| **refunds-api** |\n| **invoicing-api** |\n| **loyalty-rewards-api** |\n| **points-api** |\n| **gift-cards-api** |\n\n---\n\n### 🟠 Transitive Dependents (9 additional APIs — break indirectly)\nThese APIs depend on the direct dependents above and would also be impacted:\n\n| API |\n|---|\n| **subscriptions-api** |\n| **dunning-api** |\n| **returns-api** |\n| **marketplace-api** |\n| **checkout-api** |\n| **orders-api** |\n| **partner-gateway-api** |\n| **support-tickets-api** |\n| **chatbot-api** |\n\n---\n\n### Summary\nTaking down **ledger-api** risks breaking **16 APIs in total** — 7 directly and 9 more transitively. The blast radius spans core commerce flows (checkout, orders, payments, payouts), customer-facing features (loyalty, gift cards, subscriptions), and even external-facing surfaces (partner-gateway-api, chatbot-api). This is a **high-impact service** — any planned downtime should be carefully coordinated across all of these teams.",
+      "mode": "llm",
+      "ms": 9945,
+      "toolTrace": [
+        {
+          "tool": "dependents_of",
+          "input": {
+            "name": "ledger-api",
+            "transitive": false
+          }
+        },
+        {
+          "tool": "dependents_of",
+          "input": {
+            "name": "ledger-api",
+            "transitive": true
+          }
+        }
+      ],
+      "expectation": "Direct dependents of ledger-api: payments-api, payouts-api, refunds-api, invoicing-api, loyalty-rewards-api, points-api, gift-cards-api."
+    },
+    {
+      "id": "S03",
+      "type": "qa",
+      "prompt": "Which APIs are exposed externally but not behind a gateway?",
+      "answer": "Good news — **no APIs** in the catalog are currently tagged as external without a gateway in front of them. Every externally exposed API has gateway coverage.\n\nThat said, if you want to dig deeper, I can:\n- **List all external APIs** and their associated gateways for a full picture.\n- **Filter by domain or tag** to narrow the scope.\n- **Check for other potential security gaps** (e.g., deprecated APIs still being depended on, or APIs missing security schemes in their specs).\n\nJust let me know how you'd like to proceed!",
+      "mode": "llm",
+      "ms": 5877,
+      "toolTrace": [
+        {
+          "tool": "external_without_gateway",
+          "input": {}
+        }
+      ],
+      "expectation": "external-tagged APIs whose gateway is null or internal-mesh. (None of the external ones are null here, so answer should be 'none' or only mesh-fronted ones.)"
+    },
+    {
+      "id": "S04",
+      "type": "qa",
+      "prompt": "Which deprecated APIs are still being depended on by active APIs?",
+      "answer": "Good news — no deprecated APIs currently have active (non-deprecated) dependents. Here's the full picture:\n\n| Deprecated API | Active Dependents |\n|---|---|\n| **reviews-api** | None |\n| **referrals-api** | None |\n| **geocoding-api** | None |\n\nAll three deprecated APIs are \"safe\" in the sense that no active APIs depend on them, meaning they could be decommissioned without breaking anything currently in production. If you'd like details on any of these APIs (e.g. their full catalog record or dependency chains), just ask!",
+      "mode": "llm",
+      "ms": 5355,
+      "toolTrace": [
+        {
+          "tool": "deprecated_still_depended_on",
+          "input": {}
+        }
+      ],
+      "expectation": "Honest answer: none. No active API depends on reviews-api/referrals-api/geocoding-api."
+    },
+    {
+      "id": "S05",
+      "type": "qa",
+      "prompt": "I'm building a feature that sends a customer an SMS when their order ships. Which APIs do I need?",
+      "answer": "Here's the full picture for your feature:\n\n---\n\n## APIs You'll Need\n\n### Core Flow\n\n| API | Domain | Status | Role in your feature |\n|---|---|---|---|\n| **orders-api** | Orders | ✅ Production | Detect when an order ships (shipment event source) |\n| **shipping-api** | Logistics | ✅ Production | Get shipment details / fulfillment status |\n| **tracking-api** | Logistics | ✅ Production | Retrieve tracking info to include in the SMS |\n| **customer-api** | Customer | ✅ Production | Look up the customer's phone number (has PII) |\n| **sms-api** | Messaging | ✅ Production | Send the actual SMS |\n\n### You Should Also Check\n\n| API | Domain | Status | Why it matters |\n|---|---|---|---|\n| **notifications-api** | Messaging | ✅ Production | May be the right orchestration layer — it already handles consent checks and is the standard channel for customer-facing messages |\n| **customer-consent-api** | Customer | ✅ Production | **Required if sending SMS directly** — `notifications-api` depends on it, meaning consent gating is built in if you use that route |\n\n---\n\n## Recommended Architecture\n\n```\norders-api (ship event)\n    → shipping-api / tracking-api  (get shipment + tracking #)\n    → customer-api                 (get customer phone)\n    → notifications-api            (orchestrate SMS dispatch)\n           └─→ customer-consent-api (consent check, automatic)\n                    └─→ sms-api    (send SMS)\n```\n\n**Key call-out:** Prefer routing through **`notifications-api`** rather than calling **`sms-api`** directly. It already wires in `customer-consent-api`, which is important for GDPR/compliance — skipping it and calling `sms-api` directly would require you to implement consent checks yourself.\n\n---\n\n## A Few Things to Confirm\n1. **Who owns the ship event?** `orders-api` is the most likely source, but check with **team-orders** whether it emits a webhook/event on shipment, or if you need to poll.\n2. **PII handling:** `customer-api` is tagged `pii` — make sure your service has the appropriate data access grants.\n3. **`tracking-api`** has no spec available yet, so check with **team-fulfillment** on its exact contract.",
+      "mode": "llm",
+      "ms": 20055,
+      "toolTrace": [
+        {
+          "tool": "resolve_term",
+          "input": {
+            "term": "SMS"
+          }
+        },
+        {
+          "tool": "resolve_term",
+          "input": {
+            "term": "order shipping"
+          }
+        },
+        {
+          "tool": "resolve_term",
+          "input": {
+            "term": "customer"
+          }
+        },
+        {
+          "tool": "get_api",
+          "input": {
+            "name": "notifications-api"
+          }
+        },
+        {
+          "tool": "get_api",
+          "input": {
+            "name": "tracking-api"
+          }
+        },
+        {
+          "tool": "get_api",
+          "input": {
+            "name": "customer-consent-api"
+          }
+        }
+      ],
+      "expectation": "orders-api + shipping-api (ship event) + sms-api, orchestrated by notifications-api."
+    },
+    {
+      "id": "S06",
+      "type": "assess",
+      "prompt": "What's wrong with the inventory-api spec? Give me concrete fixes.",
+      "answer": "**inventory-api** scores **82/100 (Grade: B)**. No high-severity failures, but 1 medium and 3 low issues across 4 rules. Here's the breakdown:\n\n---\n\n### 🟡 Medium — DOC-01: Operations are undocumented\n**6 operations** are missing a `summary` and/or `description`. This makes the API hard to understand for consumers.\n\n**Fix:** Add a one-line `summary` and a fuller `description` to each of these operations:\n| Operation | Missing |\n|---|---|\n| `GET /stock` | description |\n| `GET /stock/{sku}` | description |\n| `GET /stock/{sku}/adjustments` | description |\n| `POST /stock/{sku}/adjustments` | description |\n| `GET /warehouses` | description |\n| `GET /warehouses/{warehouseId}/stock` | description |\n\n---\n\n### 🔵 Low — DOC-02: Parameters/properties lack descriptions\n**32 parameters or schema properties** have no `description` field. Key examples:\n- `limit`, `offset`, `warehouseId` on `GET /stock`\n- `sku` on `GET /stock/{sku}`, `GET /stock/{sku}/adjustments`, `POST /stock/{sku}/adjustments`\n- `limit` on `GET /warehouses`\n\n**Fix:** Add a `description` to every parameter and schema property. E.g.:\n```yaml\n- name: limit\n  in: query\n  description: \"Maximum number of stock records to return. Defaults to 20.\"\n  schema:\n    type: integer\n```\n\n---\n\n### 🔵 Low — DOC-03: No examples on request/response bodies\n**7 bodies** have no `example` or `examples` block — covering every operation's response and the `POST /stock/{sku}/adjustments` request body.\n\n**Fix:** Add an `example:` to each response/request media type. E.g.:\n```yaml\nresponses:\n  '200':\n    content:\n      application/json:\n        schema:\n          $ref: '#/components/schemas/StockItem'\n        example:\n          sku: \"ABC-123\"\n          quantity: 42\n          warehouseId: \"WH-01\"\n```\n\n---\n\n### 🔵 Low — CMP-03: Missing `info.contact`\nThe spec has no contact info, making it hard for consumers to know who owns the API.\n\n**Fix:** Add to the top-level `info` block:\n```yaml\ninfo:\n  contact:\n    name: \"Inventory Team\"\n    email: \"inventory-team@yourcompany.com\"\n    url: \"https://wiki.internal/inventory-api\"\n```\n\n---\n\n**Summary of quick wins:** The `info.contact` fix is a one-liner. Knocking out `DOC-01` descriptions for 6 operations and adding examples would have the biggest impact on consumer experience and could push the score into the A range.",
+      "mode": "llm",
+      "ms": 15473,
+      "toolTrace": [
+        {
+          "tool": "assess_spec",
+          "input": {
+            "api": "inventory-api"
+          }
+        }
+      ],
+      "expectation": "inventory-api failures: DOC-01 (no summaries/descriptions on ops? actually has summaries, missing descriptions), DOC-02 missing param descriptions, CMP-02 inline object schemas, DOC-03 no examples, CMP-03 missing contact. Concrete fixes."
+    },
+    {
+      "id": "S07",
+      "type": "assess",
+      "prompt": "Does the shipping-api spec have any security problems?",
+      "answer": "**shipping-api** scores **56/100 (Grade F)**, with **2 high-severity security failures** and **1 medium**. Here's the security breakdown:\n\n---\n\n### 🔴 HIGH — SEC-01: No security schemes defined\n- **Problem:** There are zero entries under `components.securitySchemes`. The spec declares no authentication mechanism whatsoever.\n- **Fix:** Add a `components.securitySchemes` block (e.g. a Bearer JWT or API key scheme) and wire it up via a root-level `security:` field.\n\n---\n\n### 🔴 HIGH — SEC-02: Operations require no authentication\n- **Problem:** All 6 operations are completely unauthenticated — not covered by any security requirement, and none are explicitly marked public.\n- **Affected endpoints:**\n  - `GET /shipments`\n  - `POST /shipments`\n  - `GET /shipments/{shipmentId}`\n  - `DELETE /shipments/{shipmentId}`\n  - `POST /rates`\n  - `POST /labels`\n- **Fix:** Add a root-level `security:` block so all operations inherit it, or add per-operation `security:` blocks. Intentionally public endpoints should use `security: []` explicitly.\n\n---\n\n### 🟡 MEDIUM — SEC-03: Plaintext HTTP server URL\n- **Problem:** The server is declared as `http://api.example.com/v1` — unencrypted HTTP.\n- **Fix:** Change to `https://api.example.com/v1`. Also replace any real-looking secrets/PII in examples with obvious placeholders.\n\n---\n\n### Non-security failures (FYI)\nThere are also 2 low-severity documentation issues (missing parameter descriptions and missing request/response examples) that don't affect security but hurt usability.\n\n**Bottom line:** The spec has a complete auth gap — no scheme defined *and* no operations protected. This should be the top priority fix before this API is used in any production context.",
+      "mode": "llm",
+      "ms": 11137,
+      "toolTrace": [
+        {
+          "tool": "assess_spec",
+          "input": {
+            "api": "shipping-api"
+          }
+        }
+      ],
+      "expectation": "shipping-api: SEC-01 (no securitySchemes), SEC-02 (no security on any op), SEC-03 (http:// production server). All high/medium security failures."
+    },
+    {
+      "id": "S08",
+      "type": "assess",
+      "prompt": "Rank all the specs from best to worst quality.",
+      "answer": "Here's the full ranking, best to worst:\n\n---\n\n## API Spec Quality Ranking\n\n| Rank | API | Score | Grade | High Fails | Med Fails | Low Fails |\n|------|-----|-------|-------|-----------|-----------|-----------|\n| 🥇 1 | **payments-api** | 100 | A | 0 | 0 | 0 |\n| 2 | **identity-api** | 85 | B | 0 | 1 | 2 |\n| 3 | **inventory-api** | 82 | B | 0 | 1 | 3 |\n| 3 | **orders-api** | 82 | B | 0 | 1 | 3 |\n| 5 | **notifications-api** | 74 | C | 0 | 2 | 3 |\n| 6 | **analytics-events-api** | 71 | C | 1 | 1 | 2 |\n| 7 | **loyalty-rewards-api** | 65 | D | 0 | 3 | 3 |\n| 8 | **fraud-detection-api** | 59 | F | 1 | 2 | 3 |\n| 9 | **shipping-api** | 56 | F | 2 | 1 | 2 |\n| 10 | **customer-api** | 53 | F | 2 | 1 | 3 |\n\n---\n\n### 🔑 Key Highlights\n\n**🟢 payments-api** — The only perfect spec. 12/12 rules pass. The gold standard to reference.\n\n**🟡 identity-api / inventory-api / orders-api** — Solid B-grade specs. All failures are low/medium severity (missing descriptions, examples, and contact metadata). No security or schema gaps.\n\n**🟠 notifications-api** — Penalized by design inconsistencies: mixed path naming styles (`/sendNotification`, `/notification_templates`), mixed camelCase/snake_case properties, and duplicate/missing `operationId`s.\n\n**🟠 analytics-events-api** — One high-severity issue: 3 response bodies have no schema (empty or untyped). Error responses are also undeclared across all 4 operations.\n\n**🔴 fraud-detection-api / shipping-api / customer-api** — The bottom three all have **high-severity failures**:\n- **fraud-detection-api**: Untyped response schemas.\n- **shipping-api**: ⚠️ **Most critical** — No security schemes defined at all, all 6 operations are unauthenticated, and the server URL uses plain `http://`.\n- **customer-api**: 4 operations have no authentication requirement, and 3 responses have no schema.\n\n---\n\n**Recommended priority fixes:**\n1. **shipping-api** → Add `securitySchemes` + `security` blocks + switch to HTTPS immediately (security risk).\n2. **customer-api** → Add security requirements and response schemas.\n3. **fraud-detection-api** → Fill in response schemas and error responses.",
+      "mode": "llm",
+      "ms": 21642,
+      "toolTrace": [
+        {
+          "tool": "list_spec_apis",
+          "input": {}
+        },
+        {
+          "tool": "assess_spec",
+          "input": {
+            "api": "analytics-events-api"
+          }
+        },
+        {
+          "tool": "assess_spec",
+          "input": {
+            "api": "customer-api"
+          }
+        },
+        {
+          "tool": "assess_spec",
+          "input": {
+            "api": "fraud-detection-api"
+          }
+        },
+        {
+          "tool": "assess_spec",
+          "input": {
+            "api": "identity-api"
+          }
+        },
+        {
+          "tool": "assess_spec",
+          "input": {
+            "api": "inventory-api"
+          }
+        },
+        {
+          "tool": "assess_spec",
+          "input": {
+            "api": "loyalty-rewards-api"
+          }
+        },
+        {
+          "tool": "assess_spec",
+          "input": {
+            "api": "notifications-api"
+          }
+        },
+        {
+          "tool": "assess_spec",
+          "input": {
+            "api": "orders-api"
+          }
+        },
+        {
+          "tool": "assess_spec",
+          "input": {
+            "api": "payments-api"
+          }
+        },
+        {
+          "tool": "assess_spec",
+          "input": {
+            "api": "shipping-api"
+          }
+        }
+      ],
+      "expectation": "Ranking by score; well-documented specs (payments, identity, orders, loyalty) high; shipping/customer/inventory/fraud lower."
+    },
+    {
+      "id": "S09",
+      "type": "ambiguous",
+      "prompt": "Is the billing API any good?",
+      "answer": "There's no single \"billing API\" — the term matches **three** APIs owned by `team-billing`. Unfortunately, **none of them have an OpenAPI spec available**, so I can't run a quality assessment on any of them. Here's what the catalog does tell us:\n\n| API | Status | Endpoints | Gateway | Notes |\n|---|---|---|---|---|\n| **invoicing-api** | ✅ Production | 10 | kong-prod | Depends on customer, tax, ledger APIs |\n| **subscriptions-api** | ✅ Production | 12 | kong-prod | Tagged `external`; depends on payments, invoicing, customer |\n| **dunning-api** | 🟡 Beta | 4 | kong-prod | Depends on subscriptions, notifications, payments |\n\n### What I can say:\n- **invoicing-api** and **subscriptions-api** are production, behind Kong (good hygiene).\n- **dunning-api** is still beta — not production-ready.\n- **No specs exist** for any of them, which is itself a red flag — no OpenAPI spec means no machine-readable contract, harder onboarding, and no automated linting/validation.\n\n### To get a real quality assessment:\nYou'd need to ask `team-billing` to publish OpenAPI specs. Once they do, I can run the full 12-rule rubric and give you a concrete score.\n\nWhich of these three were you asking about? I can dig deeper into dependencies or dependents for any of them.",
+      "mode": "llm",
+      "ms": 9998,
+      "toolTrace": [
+        {
+          "tool": "resolve_term",
+          "input": {
+            "term": "billing"
+          }
+        },
+        {
+          "tool": "list_spec_apis",
+          "input": {}
+        }
+      ],
+      "expectation": "Ambiguous: 'billing' is not an API name. Should resolve to invoicing-api (or ask), then optionally assess. Note ambiguity."
+    },
+    {
+      "id": "S10",
+      "type": "ambiguous",
+      "prompt": "Give me the spec for the search service so I can call its checkout endpoint.",
+      "answer": "Two problems here, and I want to be upfront about both:\n\n1. **No spec available for `search-api`.** The catalog shows `hasSpec: false`, and it's not in the list of APIs with assessable OpenAPI specs. There's no spec I can retrieve for you.\n\n2. **No checkout endpoint exists on `search-api`.** The search service is in the **Catalog** domain and covers `catalog`, `search`, and `discovery` — it has 4 endpoints, but nothing in the catalog data suggests a checkout capability lives there. Checkout is a different concern entirely.\n\n---\n\n**What you might actually want:**\n\nIf you're looking for a **checkout** endpoint, it's more likely to live in one of these APIs that do have specs:\n\n| API | Likely relevance |\n|---|---|\n| **orders-api** | Order placement / checkout flow |\n| **payments-api** | Payment processing |\n| **inventory-api** | Stock checks during checkout |\n\nWould you like me to assess the spec for **orders-api** or **payments-api** to find their available endpoints? I can also search the catalog more broadly for anything tagged with \"checkout\" or \"orders\".",
+      "mode": "llm",
+      "ms": 9427,
+      "toolTrace": [
+        {
+          "tool": "resolve_term",
+          "input": {
+            "term": "search service"
+          }
+        },
+        {
+          "tool": "list_spec_apis",
+          "input": {}
+        }
+      ],
+      "expectation": "Unanswerable as posed: no 'search service' checkout endpoint; search-api exists but has no checkout. Should say what's available and not fabricate."
+    }
+  ]
+}
